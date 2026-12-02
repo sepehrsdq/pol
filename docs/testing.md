@@ -1,10 +1,10 @@
 # Testing
 
-Four layers, each with a different job. None of them weakens an assertion to make a run pass; where a platform cannot run a test, the result says so.
+Five checks, each with a different job. None of them weakens an assertion to make a run pass; where a platform cannot run a test, the result says so.
 
 ## `npm test` — logic and server
 
-121 tests in vitest: word codes, size formatting, SHA-256, CRC-32, ZIP, QR encode/decode (with a real decoder), the OPFS store, ICE/Metered credentials, room behaviour, transfer tuning, P-256, SPAKE2+ against the RFC 9383 vectors, and the session fingerprint.
+134 tests in vitest: word codes, size formatting, SHA-256, CRC-32, ZIP, QR encode/decode (with a real decoder), the OPFS store, ICE/Metered credentials, room behaviour, transfer tuning, P-256, SPAKE2+ against the RFC 9383 vectors, the session fingerprint, and the connection-failure wording.
 
 ## `npm run e2e` — the real flow in Chrome
 
@@ -33,6 +33,21 @@ The matrix runs on `[::1]`, not `localhost`: a local dev gateway on the developm
 A 23-point audit executed against the live page with the signaling server on 8899 (same `POL_HOST`/`POL_SIGNAL_PORT` overrides): landmarks, a single `h1`, `lang`/`dir`, accessible names on every visible interactive element, a global `:focus-visible` rule, `aria-live` for status and code, `role=alert`, a progressbar with `valuenow`, reduced-motion showing everything in its final state, labels on every input, and measured contrast for four real element pairs in both themes against the effective (non-transparent) background.
 
 Current result: 23/23; minimum contrast 4.73 in light and 6.4 in dark.
+
+## `npm run failure-messages` — what a failed connection says
+
+When two browsers cannot reach each other, the app names the cause it can prove. This check makes each cause happen in a real browser and reads the alert card as rendered. Start the signaling server on 8899 as for the matrix.
+
+It runs three scenarios. A healthy transfer first, with the real ICE list. Then two failures, where the ICE list is replaced and the direct path is closed on both sides so the relay is the only way through: a relay whose name does not exist (nothing answers), and the live Metered relay asked with a made-up password (it answers and refuses).
+
+A scenario passes only if both sides show an alert, it carries the route line and an error code, it names its own cause and none of the others, it does not blame DNS, and the two sides give up within six seconds of each other.
+
+Two things this check exists to remember:
+
+- **The receiver used to wait forever.** The sender restarts ICE once, which makes the receiver answer again; each answer re-armed the receiver's give-up clock. The sender offered a retry while the other screen still said it was waiting.
+- **"Host lookup received error" is not a DNS failure.** Chrome logs it for the IPv6 attempt on every network without IPv6, even when the name resolves on IPv4 and the server then works. Measured for Google, Cloudflare and Metered STUN: all three log it and all three still return a public candidate. So the app never blames DNS.
+
+The refused scenario needs the live relay, which is why this is not in CI.
 
 ## `npm run demo` — the README recording
 

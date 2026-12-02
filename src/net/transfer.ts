@@ -12,6 +12,8 @@ import { trace } from '../lib/trace';
 import { DEFAULT_TUNING, isAboveHighWater, resolveTuning, type TransferTuning } from '../lib/tuning';
 import { proverStart, proverFinish, verifierStart, verifierFinish } from '../lib/spake2';
 import { fingerprintWords, fingerprintsFromSdp } from '../lib/fingerprint';
+import { hasTurnServer } from './ice';
+import type { IceError } from '../lib/routes';
 
 /** Mutable so a benchmark can measure several configurations in one build. */
 let tuning: TransferTuning = { ...DEFAULT_TUNING };
@@ -44,12 +46,14 @@ export interface FolderEntry {
   read: () => AsyncGenerator<Uint8Array>;
 }
 
-/** Give the first ICE attempt this long before restarting once. */
-const RESTART_AFTER_MS = 11_000;
+/** Give the first ICE attempt this long before restarting once. On a healthy
+ *  network the channel opens in one or two seconds, so this is only the ceiling
+ *  on waiting: mobile data and two relays need it. */
+const RESTART_AFTER_MS = 20_000;
 /** Hard stop: no data channel by then means the network refused. */
-const CONNECT_TIMEOUT_MS = 30_000;
+const CONNECT_TIMEOUT_MS = 45_000;
 /** The second attempt gets a shorter window than the first. */
-const RESTART_TIMEOUT_MS = 16_000;
+const RESTART_TIMEOUT_MS = 25_000;
 
 export type TransferRole = 'sender' | 'receiver';
 
@@ -87,6 +91,10 @@ export type TransferError =
 export interface TransferDiagnostics {
   candidates: string[];
   iceErrors: string[];
+  /** The same errors, structured: `routes.ts` never parses the strings above. */
+  iceErrorDetails: IceError[];
+  /** A TURN server was configured for this peer connection. */
+  hasTurn: boolean;
 }
 
 /**
@@ -199,6 +207,8 @@ export class Transfer {
   private restartTimer = 0;
   private readonly candidateTypes = new Set<string>();
   private readonly iceErrors: string[] = [];
+  private readonly iceErrorDetails: IceError[] = [];
+  private readonly hasTurn: boolean;
 
   private expectedHash: string | null = null;
   private expectedSize = 0;
@@ -244,6 +254,7 @@ export class Transfer {
   ) {
     this.events = events;
     this.role = role;
+    this.hasTurn = hasTurnServer(iceServers);
     this.pc = new RTCPeerConnection({ iceServers });
 
     this.pc.addEventListener('icecandidate', (event) => {
@@ -253,12 +264,16 @@ export class Transfer {
       sendSignal({ kind: 'ice', candidate: event.candidate.toJSON() });
     });
 
-    // STUN/TURN failures land here (401 from a TURN server, 701 for a timeout).
+    // STUN/TURN failures land here. The code is what tells the causes apart;
+    // the text does not: "host lookup received error" is logged for the IPv6
+    // attempt on every network without IPv6, even when IPv4 works fine.
     this.pc.addEventListener('icecandidateerror', (event) => {
       const detail = event as RTCPeerConnectionIceErrorEvent;
       const url = typeof detail.url === 'string' ? detail.url : '';
+      const text = typeof detail.errorText === 'string' ? detail.errorText : '';
       this.iceErrors.push(`${detail.errorCode}${url ? ` ${url}` : ''}`);
-      trace('ice error', detail.errorCode, url);
+      this.iceErrorDetails.push({ code: detail.errorCode, text, url });
+      trace('ice error', detail.errorCode, text, url);
     });
 
     this.pc.addEventListener('connectionstatechange', () => {
@@ -277,7 +292,17 @@ export class Transfer {
   }
 
   private diagnostics(): TransferDiagnostics {
-    return { candidates: [...this.candidateTypes], iceErrors: [...this.iceErrors] };
+    return {
+      candidates: [...this.candidateTypes],
+      iceErrors: [...this.iceErrors],
+      iceErrorDetails: [...this.iceErrorDetails],
+      hasTurn: this.hasTurn,
+    };
+  }
+
+  /** What this connection gathered and what ICE complained about, right now. */
+  diagnosticsReport(): TransferDiagnostics {
+    return this.diagnostics();
   }
 
   /** Cached answer of usesRelay(); null until the stats say one way or another. */
@@ -336,11 +361,23 @@ export class Transfer {
     }
   }
 
-  /** Only start counting once an offer or answer is actually on the wire. */
-  private startGiveUpTimer(ms: number): void {
+  /**
+   * Start the "nothing is connecting" clock once something is on the wire.
+   *
+   * `rearm` restarts the clock instead of leaving it where it is. The sender
+   * uses it for its second window; the receiver must not: every ICE restart
+   * on the sender makes the receiver answer again, and re-arming on each
+   * answer pushed the receiver's deadline further out with every retry — the
+   * sender had already given up and offered a retry while the other screen
+   * still said "waiting for file".
+   */
+  private startGiveUpTimer(ms: number, rearm = true): void {
+    if (!rearm && this.giveUpTimer !== 0) return;
     window.clearTimeout(this.giveUpTimer);
     this.giveUpTimer = window.setTimeout(() => {
+      this.giveUpTimer = 0;
       if (this.opened) return;
+      trace('give up timer fired');
       this.events.onError('connection-failed', this.diagnostics());
     }, ms);
   }
@@ -351,6 +388,7 @@ export class Transfer {
       void this.restartIce();
       return;
     }
+    trace('failOrRestart -> error');
     this.events.onError('connection-failed', this.diagnostics());
   }
 
@@ -367,6 +405,7 @@ export class Transfer {
     }
     this.restarted = true;
     window.clearTimeout(this.restartTimer);
+    this.restartTimer = 0;
     trace('ice restart');
 
     try {
@@ -389,8 +428,7 @@ export class Transfer {
     channel.addEventListener('open', () => {
       channel.bufferedAmountLowThreshold = tuning.lowWater;
       this.opened = true;
-      window.clearTimeout(this.giveUpTimer);
-      window.clearTimeout(this.restartTimer);
+      this.cancelConnectTimers();
       trace('dc open');
       this.events.onState('open');
       // The SPAKE2 handshake rides the freshly opened channel, before any
@@ -431,8 +469,15 @@ export class Transfer {
   async handleSignal(payload: SignalPayload): Promise<void> {
     trace('signal-in', payload.kind);
     if (payload.kind === 'ice') {
-      if (this.pc.remoteDescription) await this.pc.addIceCandidate(payload.candidate);
-      else this.pendingIce.push(payload.candidate);
+      if (this.pc.remoteDescription) {
+        // One unusable candidate is not a failed connection: ICE tries the
+        // rest. Dropping it here must not tear down the whole transfer.
+        try {
+          await this.pc.addIceCandidate(payload.candidate);
+        } catch (error) {
+          trace('candidate dropped', error);
+        }
+      } else this.pendingIce.push(payload.candidate);
       return;
     }
 
@@ -440,7 +485,11 @@ export class Transfer {
     this.remoteSdp = payload.sdp;
 
     for (const candidate of this.pendingIce) {
-      await this.pc.addIceCandidate(candidate);
+      try {
+        await this.pc.addIceCandidate(candidate);
+      } catch (error) {
+        trace('pending candidate dropped', error);
+      }
     }
     this.pendingIce = [];
 
@@ -448,7 +497,7 @@ export class Transfer {
       const answer = await this.pc.createAnswer();
       await this.pc.setLocalDescription(answer);
       this.sendSignal({ kind: 'answer', sdp: answer.sdp ?? '' });
-      this.startGiveUpTimer(CONNECT_TIMEOUT_MS);
+      this.startGiveUpTimer(CONNECT_TIMEOUT_MS, false);
     }
   }
 
@@ -988,9 +1037,16 @@ export class Transfer {
       void this.suspendReceive();
     }
     this.finished = true;
-    window.clearTimeout(this.giveUpTimer);
-    window.clearTimeout(this.restartTimer);
+    this.cancelConnectTimers();
     this.channel?.close();
     this.pc.close();
+  }
+
+  /** Forget both connect clocks; "0" is what tells startGiveUpTimer it is unarmed. */
+  private cancelConnectTimers(): void {
+    window.clearTimeout(this.giveUpTimer);
+    window.clearTimeout(this.restartTimer);
+    this.giveUpTimer = 0;
+    this.restartTimer = 0;
   }
 }

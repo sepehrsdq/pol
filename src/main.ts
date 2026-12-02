@@ -11,6 +11,7 @@ import { setupReveal } from './lib/reveal';
 import { APP_VERSION } from './lib/version';
 import { cleanupStaleFiles, hasOpfs } from './lib/receive-store';
 import { encodeQr, type QrMatrix } from './lib/qr';
+import { describeIceErrors, explainConnectionFailure } from './lib/routes';
 import { trace } from './lib/trace';
 import { formatCode, makeCode, parseCode } from './lib/words';
 import { loadIceServers } from './net/ice';
@@ -318,7 +319,10 @@ const ROUTE_LABELS: Record<string, string> = {
 
 function describeRoutes(detail: TransferDiagnostics): string {
   const labels = detail.candidates.map((type) => ROUTE_LABELS[type] ?? type);
-  return `مسیرهای پیدا شده: ${labels.length > 0 ? labels.join('، ') : 'هیچ مسیری'}`;
+  const errors = describeIceErrors(detail.iceErrorDetails ?? []);
+  return `مسیرهای پیدا شده: ${labels.length > 0 ? labels.join('، ') : 'هیچ مسیری'}${
+    errors ? ` — ${errors}` : ''
+  }`;
 }
 
 function showAlert(message: string, retry?: () => void, detail?: TransferDiagnostics): void {
@@ -569,16 +573,13 @@ function trackProgress(done: number, total: number): boolean {
 
 function describeError(code: string, detail?: TransferDiagnostics): string {
   switch (code) {
-    case 'connection-failed': {
-      const routes = detail?.candidates ?? [];
-      if (routes.length === 0) {
-        return 'مرورگر هیچ مسیری برای اتصال پیدا نکرد. اگر فایروال یا آنتی‌ویروس جلوی مرورگر را گرفته، اجازه‌اش بده و دوباره تلاش کن.';
-      }
-      if (!routes.includes('srflx') && !routes.includes('relay')) {
-        return 'دو دستگاه روی یک شبکه دیده شدند، ولی به هم نرسیدند. فایروال ویندوز یا جداسازی کلاینت در روتر معمولاً همین کار را می‌کند. اجازهٔ شبکه به مرورگر را چک کن یا با هات‌اسپات موبایل امتحان کن.';
-      }
-      return 'دو دستگاه به هم نرسیدند. یک بار دیگر بزن؛ اگر نشد، هات‌اسپات موبایل را امتحان کن.';
-    }
+    case 'connection-failed':
+      // Built from what ICE really gathered and logged; see lib/routes.ts.
+      return explainConnectionFailure({
+        candidates: detail?.candidates ?? [],
+        iceErrors: detail?.iceErrorDetails ?? [],
+        hasTurn: detail?.hasTurn ?? false,
+      });
     case 'channel-closed':
       return 'طرف مقابل قطع شد. اگر فایل ناقص مانده باشد، با همان فایل و همان کد ادامه‌اش می‌دهیم.';
     case 'storage-failed':
@@ -875,8 +876,16 @@ function handleServerMessage(message: ServerMessage, role: TransferRole): void {
       const payload = message.data as SignalPayload;
       if (!payload || typeof payload !== 'object') return;
       debug('relay-in', payload.kind);
-      void transfer?.handleSignal(payload).catch(() => {
-        showAlert(describeError('connection-failed'));
+      void transfer?.handleSignal(payload).catch((error: unknown) => {
+        // Only a rejected SDP lands here now; a bad candidate is logged and
+        // skipped inside handleSignal. A rejected SDP is a dead connection:
+        // release the busy state and show the routes, as a timeout does.
+        trace('signal apply failed', error);
+        const detail = transfer?.diagnosticsReport();
+        busy = false;
+        bridge.classList.remove('is-active');
+        setStatus(null);
+        showAlert(describeError('connection-failed', detail), undefined, detail);
       });
       return;
     }

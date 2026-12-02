@@ -2,6 +2,14 @@
 
 Dates are the real commit dates. Versions before 0.6 were tagged retroactively; the history is the source of truth.
 
+## 1.0.1 — 2026-12-02
+
+- A failed connection now says what ICE found: the routes this browser gathered and the error codes, with a message for a relay that refused the request, one that never answered, and one that was found but still did not connect. The old message told everyone to try a mobile hotspot.
+- The receiver no longer waits forever when the connection fails. Every ICE restart made it answer again, and each answer pushed its give-up time further out, so the sender offered a retry while the other screen still said "waiting for file". Both sides now give up at about the same time.
+- One unusable ICE candidate no longer ends the transfer. It is logged and ICE carries on with the rest.
+- More room to connect: the first attempt gets 20 seconds before the restart (was 11), the restart 25 (was 16), the hard stop 45 (was 30). A healthy network still connects in one or two seconds.
+- `npm run failure-messages` checks the failure messages in a real browser, and `src/lib/routes.ts` builds them from ICE data (13 tests).
+
 ## 1.0.0 — 2026-11-19
 
 - Final README: accurate commands, a recorded demo, and the testing story in `docs/testing.md`.

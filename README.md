@@ -65,16 +65,17 @@ TURN_PASSWORD=...
 The API key never reaches the browser: the server fetches short-lived credentials, caches them for 10 minutes, and hands those to clients.
 
 ```bash
-npm test        # 121 unit and server tests: codes, sizes, hashes, CRC-32, ZIP, QR, OPFS, ICE, SPAKE2, rooms, tuning
+npm test        # 134 unit and server tests: codes, sizes, hashes, CRC-32, ZIP, QR, OPFS, ICE, SPAKE2, rooms, tuning, failure wording
 npm run e2e     # real Chrome: files, text, folder ZIP, two interrupted transfers, fingerprint match
 npm run matrix  # the same transfer on Chromium, Firefox and WebKit where the platform has WebRTC
 npm run a11y    # 23-point accessibility audit against the live page
+npm run failure-messages  # what a failed connection says, for each cause, in a real browser
 npm run bench   # real Chrome: throughput over several chunk sizes and watermarks
 npm run demo    # re-record docs/demo.gif (needs ffmpeg with GIF support)
 npm run build   # typecheck + production build
 ```
 
-The browser matrix runs Chromium end to end. On this Windows machine playwright's WebKit has no WebRTC at all and its Firefox gathers no ICE candidates, so those two are checked at the API surface and skipped with an explicit message — Safari and Firefox still need a real macOS/Linux run. Details in [docs/testing.md](docs/testing.md).
+The browser matrix runs Chromium end to end. On this Windows machine playwright's WebKit has no WebRTC at all and its Firefox gathers no ICE candidates, so those two are checked at the API surface and skipped with an explicit message — Safari and Firefox still need a real macOS/Linux run. Details in [docs/testing.md](docs/testing.md), which also covers the accessibility audit and the failure-message check.
 
 In production the same server serves `dist/` and `/signal`, so there is one origin and no CORS: `npm run build && npm start`, or the included `Dockerfile`.
 
@@ -109,6 +110,7 @@ Chunk size and watermarks are not guesses: `npm run bench` measures them in a re
 ### Known limits
 
 - STUN is built in, so most home networks connect directly. Cross-network transfers go through a TURN relay and are capped at 200 MB for now; symmetric NAT and restrictive firewalls can still block even the relay path in rare cases.
+- A network can block the relay on every transport it is given. Measured here: from one network the relay worked over UDP and over TLS on 443, but never over plain TCP. When a network closes all of them, two devices on different networks cannot reach each other, and the only way out is a different network. The failure message says whether this browser found a relay.
 - One code per session, but many payloads per session: files, text snippets and folders (as ZIP) ride the same room until you press «پایان نشست».
 - A partial file stays on disk for the next attempt (same name, size and last-modified) and is swept on a later page load; old partials are not kept as a library.
 - Installed, the app opens offline, but a transfer still needs the signaling server to introduce the two browsers.
