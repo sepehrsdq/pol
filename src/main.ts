@@ -822,6 +822,20 @@ function beginSending(meta: { name: string; size: number }): void {
   bridge.classList.add('is-active');
 }
 
+/** Why route preparation failed, in words the person on the device can act on. */
+function connectFailureText(error: unknown): string {
+  if (typeof RTCPeerConnection !== 'function') {
+    return 'این مرورگر WebRTC ندارد یا دسترسی‌اش بسته است؛ با کروم، فایرفاکس یا سافاری معمولی بازش کن و دوباره بزن.';
+  }
+  // Only what the browser itself said, shortened: this text ends up in
+  // screenshots people send, so it must never carry a credential or a URL
+  // query. URLs are cut off at "?" on purpose.
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  const brief = raw.split('?')[0]?.replace(/\s+/g, ' ').trim().slice(0, 120) ?? '';
+  const detail = brief ? ` جزئیات خطا: ${brief}` : '';
+  return `آماده‌کردن مسیر اتصال در این مرورگر شکست خورد. یک بار دیگر بزن؛ اگر باز هم نشد، از همین متن عکس بگیر و بفرست.${detail}`;
+}
+
 async function connect(role: TransferRole, room: string): Promise<void> {
   const attempt = ++connectAttempt;
   teardown();
@@ -829,34 +843,53 @@ async function connect(role: TransferRole, room: string): Promise<void> {
   lastAttempt = { role, room };
   setStatus('در حال آماده‌کردن مسیر اتصال…', true);
 
-  const ice = await loadIceServers(defaultSignalUrl());
-  if (attempt !== connectAttempt || !busy) return;
+  try {
+    const ice = await loadIceServers(defaultSignalUrl());
+    if (attempt !== connectAttempt || !busy) return;
 
-  iceServers = ice.servers;
-  transfer = buildTransfer(role, ice.servers);
-  if (activeWords) transfer.armHandshake(formatCode(activeWords), null);
-  // Every socket for this tab carries the same client id, so the server can
-  // hand our own seat back after a drop without ever kicking the peer.
-  let client: SignalClient | null = null;
-  client = new SignalClient(defaultSignalUrl(), room, role, {
-    onMessage: (message: ServerMessage) => {
-      if (client === null || signal !== client) return;
-      handleServerMessage(message, role);
-    },
-    onClose: () => {
-      if (client === null || signal !== client) return;
-      if (!busy) return;
-      busy = false;
-      setStatus(null);
-      showAlert(
-        'ارتباط با سرور سیگنالینگ برقرار نشد. اگر نسخهٔ دمو تازه بیدار می‌شود، چند ثانیه صبر کن و دوباره بزن.',
-        () => void connect(role, room),
-      );
-    },
-  });
-  signal = client;
+    iceServers = ice.servers;
+    // A browser without a usable RTCPeerConnection (seen in some in-app
+    // shells) threw here, the rejection went unhandled, and the status
+    // stayed frozen on "preparing the route" with nothing on screen to act on.
+    // Throwing inside the try turns that into an alert with a retry.
+    if (typeof RTCPeerConnection !== 'function') {
+      throw new Error('RTCPeerConnection is unavailable');
+    }
+    transfer = buildTransfer(role, ice.servers);
+    if (activeWords) transfer.armHandshake(formatCode(activeWords), null);
+    // Every socket for this tab carries the same client id, so the server can
+    // hand our own seat back after a drop without ever kicking the peer.
+    let client: SignalClient | null = null;
+    client = new SignalClient(defaultSignalUrl(), room, role, {
+      onMessage: (message: ServerMessage) => {
+        if (client === null || signal !== client) return;
+        handleServerMessage(message, role);
+      },
+      onClose: () => {
+        if (client === null || signal !== client) return;
+        if (!busy) return;
+        busy = false;
+        setStatus(null);
+        showAlert(
+          'ارتباط با سرور سیگنالینگ برقرار نشد. اگر نسخهٔ دمو تازه بیدار می‌شود، چند ثانیه صبر کن و دوباره بزن.',
+          () => void connect(role, room),
+        );
+      },
+    });
+    signal = client;
 
-  setStatus(role === 'sender' ? 'منتظر وصل‌شدن طرف مقابل…' : 'در حال وصل‌شدن…', true);
+    setStatus(role === 'sender' ? 'منتظر وصل‌شدن طرف مقابل…' : 'در حال وصل‌شدن…', true);
+  } catch (error) {
+    // Setup can fail before a Transfer exists. Left unhandled, the page sat on
+    // "preparing the route" forever with no alert and no retry button.
+    if (attempt !== connectAttempt) return;
+    trace('connect failed', error);
+    teardown();
+    setStatus(null);
+    showAlert(connectFailureText(error), () => {
+      window.setTimeout(() => void connect(role, room), 600);
+    });
+  }
 }
 
 function handleServerMessage(message: ServerMessage, role: TransferRole): void {

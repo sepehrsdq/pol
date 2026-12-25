@@ -23,6 +23,11 @@ import { createHmac } from 'node:crypto';
 
 export const DEFAULT_STUN = ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'];
 const DEFAULT_TTL = 3600;
+// Not longer: Metered's credentials are short-lived, and the response does
+// not say how short (the live username carries no expiry timestamp), so a
+// longer cache could hand out an expired credential and leave a device with
+// no relay. The slow first request after expiry is covered by the client's
+// own deadline instead (ICE_TIMEOUT_MS in src/net/ice.ts).
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
 /** @type {{ servers: unknown[], fetchedAt: number } | null} */

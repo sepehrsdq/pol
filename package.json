@@ -1,7 +1,7 @@
 {
   "name": "pol",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "description": "Browser-to-browser file transfer. Nothing is uploaded.",
   "scripts": {

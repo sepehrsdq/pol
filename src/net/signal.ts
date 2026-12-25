@@ -48,11 +48,29 @@ export class SignalClient {
   private readonly socket: WebSocket;
   private closedByUs = false;
   private readonly queue: unknown[] = [];
+  private openTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(url: string, room: string, role: Role, handlers: SignalHandlers) {
+  constructor(
+    url: string,
+    room: string,
+    role: Role,
+    handlers: SignalHandlers,
+    openTimeoutMs = 12_000,
+  ) {
     this.socket = new WebSocket(url);
 
+    // A socket can sit in CONNECTING indefinitely when nothing answers the
+    // handshake, and the page would stay on its status line with no way out.
+    // Closing it fires the close event, which the app reports as a failed
+    // signaling connection (checked in Chrome: the event arrives at once).
+    // The readyState is compared with the numeric CONNECTING value so a
+    // mocked socket works too.
+    this.openTimer = setTimeout(() => {
+      if (this.socket.readyState === 0) this.socket.close();
+    }, openTimeoutMs);
+
     this.socket.addEventListener('open', () => {
+      this.clearOpenTimer();
       trace('signal open', room, role);
       this.socket.send(JSON.stringify({ t: 'join', room, role, client: CLIENT_ID }));
       for (const payload of this.queue) this.socket.send(JSON.stringify(payload));
@@ -80,8 +98,16 @@ export class SignalClient {
     });
 
     this.socket.addEventListener('close', () => {
+      this.clearOpenTimer();
       if (!this.closedByUs) handlers.onClose();
     });
+  }
+
+  private clearOpenTimer(): void {
+    if (this.openTimer !== undefined) {
+      clearTimeout(this.openTimer);
+      this.openTimer = undefined;
+    }
   }
 
   send(payload: unknown): void {
@@ -99,6 +125,7 @@ export class SignalClient {
 
   close(): void {
     this.closedByUs = true;
+    this.clearOpenTimer();
     this.socket.close();
   }
 }

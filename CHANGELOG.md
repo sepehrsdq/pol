@@ -2,6 +2,12 @@
 
 Dates are the real commit dates. Versions before 0.6 were tagged retroactively; the history is the source of truth.
 
+## 1.0.2 — 2026-12-25
+
+- A device no longer sits on «در حال آماده‌کردن مسیر اتصال…» forever when something in the setup step goes wrong. That step had no error path at all: a failed `/ice` request that never answered, a signaling socket stuck connecting, or a browser error while building the peer connection all left the status line frozen with no alert and no retry. Each one now ends in a message with a retry button; a browser without WebRTC gets its own message.
+- The ICE list gets 6 seconds instead of 2.5. Measured on the free hosting plan: the first `/ice` request after the server's cache expired took 2.78 s, so the old cut-off dropped the relay and left that device with plain STUN — which cannot cross two separate networks. Measured with a 5.5 s `/ice`: the transfer still starts 8.1 s after joining, well inside the connection window.
+- A signaling socket that stays in `CONNECTING` for 12 seconds is closed and reported as a failed signaling connection.
+
 ## 1.0.1 — 2026-12-02
 
 - A failed connection now says what ICE found: the routes this browser gathered and the error codes, with a message for a relay that refused the request, one that never answered, and one that was found but still did not connect. The old message told everyone to try a mobile hotspot.

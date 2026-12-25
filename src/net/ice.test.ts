@@ -9,6 +9,7 @@ import {
 } from './ice';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -98,5 +99,60 @@ describe('loadIceServers', () => {
     expect(config.hasTurn).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  it('falls back to STUN when fetch never settles, even ignoring the abort', async () => {
+    vi.stubEnv('VITE_ICE', '');
+    // A stalled connection whose browser never rejects on abort.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+
+    const config = await loadIceServers('wss://qqsp.ir/signal', 40);
+    expect(config).toEqual({ servers: DEFAULT_STUN, hasTurn: false });
+  });
+
+  it('still loads the list when AbortController is missing', async () => {
+    vi.stubEnv('VITE_ICE', '');
+    vi.stubGlobal('AbortController', undefined);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ iceServers: [{ urls: 'turn:turn.example.com:3478' }] }),
+      })),
+    );
+
+    const config = await loadIceServers('wss://qqsp.ir/signal', 40);
+    expect(config.hasTurn).toBe(true);
+  });
+
+  it('waits past the old 2.5 s cut-off for a slow free-tier response', async () => {
+    vi.stubEnv('VITE_ICE', '');
+    vi.useFakeTimers();
+    // Measured on the free hosting plan: the first request after the server's
+    // cache expired took 2.78 s. Giving up at 2.5 s dropped the relay.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(
+              () =>
+                resolve({
+                  ok: true,
+                  json: async () => ({ iceServers: [{ urls: 'turn:slow.example.com:3478' }] }),
+                }),
+              2800,
+            ),
+          ),
+      ),
+    );
+
+    const pending = loadIceServers('wss://qqsp.ir/signal');
+    await vi.advanceTimersByTimeAsync(2799);
+    // The old deadline has passed and the request is still the one being waited on.
+    await vi.advanceTimersByTimeAsync(1);
+    const config = await pending;
+    expect(config.hasTurn).toBe(true);
+    vi.useRealTimers();
   });
 });

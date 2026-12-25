@@ -6,6 +6,7 @@ type TraceWindow = Window & { __polTrace?: string[] };
  * the state machine did when something fails.
  */
 export function trace(...parts: unknown[]): void {
+  if (typeof window === 'undefined') return;
   const debugPage =
     typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug');
   if (!import.meta.env.DEV && !debugPage) return;
