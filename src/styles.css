@@ -2269,7 +2269,7 @@ input[type='text']:focus {
 
   .hero-art {
     width: min(100%, 400px);
-    justify-self: start;
+    justify-self: center;
   }
 
   .hero {
@@ -2327,9 +2327,10 @@ input[type='text']:focus {
     gap: 26px;
   }
 
+  .foot-copy,
   .signature {
-    justify-items: start;
-    text-align: start;
+    justify-items: center;
+    text-align: center;
   }
 }
 
@@ -2387,15 +2388,70 @@ input[type='text']:focus {
   }
 
   .spec {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    text-align: center;
   }
 
   .spec > div {
-    grid-template-columns: 78px minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 10px;
+    justify-content: center;
+    gap: 2px 9px;
+  }
+
+  /* Phones read as one centred column: nothing should hug the RTL edge while
+     its neighbour is centred. The terminal and text inputs stay start-aligned. */
+  .hero-copy,
+  .section-head,
+  .step,
+  .panel .hint,
+  .join {
+    text-align: center;
+  }
+
+  .hero-actions,
+  .text-actions,
+  .join-row,
+  .code-head,
+  .net-case figcaption {
+    justify-content: center;
+  }
+
+  .section-head {
+    justify-items: center;
+    margin-inline: auto;
+  }
+
+  .net-case figcaption,
+  .fact,
+  .status,
+  .alert,
+  .fingerprint,
+  .result {
+    text-align: center;
+  }
+
+  .fact,
+  .fingerprint,
+  .result {
+    justify-items: center;
+  }
+
+  .fingerprint-words {
+    justify-content: center;
+  }
+
+  .result-text {
+    text-align: start;
+  }
+
+  .join input[type='text'] {
+    text-align: center;
   }
 
   .code span {

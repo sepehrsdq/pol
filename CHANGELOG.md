@@ -2,6 +2,11 @@
 
 Dates are the real commit dates. Versions before 0.6 were tagged retroactively; the history is the source of truth.
 
+## 1.0.4 — 2026-12-25
+
+- Mobile layout is centred instead of half-hugging the RTL edge: the hero copy, diagram, buttons, spec list, section heads, network captions, steps, facts, footer copy and signature all centre on a phone. Verified at 390 px and 430 px with no horizontal overflow.
+- The progress ETA no longer jumps to hours on one quiet 300 ms sample. Speed is measured over one-second windows and blended into the previous reading (`src/lib/speed.ts`), so a burst that pauses to drain stays an average instead of a tiny instantaneous rate (7 tests).
+
 ## 1.0.3 — 2026-12-25
 
 - A browser without `RTCPeerConnection` now says which environment was detected — e.g. an Android in-app WebView, Chrome on iOS, or ordinary Chrome — and the next step for that environment. The v1.0.2 message told a person already using Chrome to "open it in Chrome".

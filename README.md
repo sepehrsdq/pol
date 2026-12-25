@@ -65,7 +65,7 @@ TURN_PASSWORD=...
 The API key never reaches the browser: the server fetches short-lived credentials, caches them for 10 minutes, and hands those to clients.
 
 ```bash
-npm test        # 152 unit and server tests: codes, sizes, hashes, CRC-32, ZIP, QR, OPFS, ICE, signaling, SPAKE2, rooms, tuning, browser support, failure wording
+npm test        # 159 unit and server tests: codes, sizes, hashes, CRC-32, ZIP, QR, OPFS, ICE, signaling, SPAKE2, rooms, tuning, browser support, speed meter, failure wording
 npm run e2e     # real Chrome: files, text, folder ZIP, two interrupted transfers, fingerprint match
 npm run matrix  # the same transfer on Chromium, Firefox and WebKit where the platform has WebRTC
 npm run a11y    # 23-point accessibility audit against the live page

@@ -12,6 +12,7 @@ import { APP_VERSION } from './lib/version';
 import { cleanupStaleFiles, hasOpfs } from './lib/receive-store';
 import { encodeQr, type QrMatrix } from './lib/qr';
 import { describeIceErrors, explainConnectionFailure } from './lib/routes';
+import { SpeedMeter } from './lib/speed';
 import { missingWebRtcReport, peerConnectionCtor } from './lib/support';
 import { trace } from './lib/trace';
 import { formatCode, makeCode, parseCode } from './lib/words';
@@ -249,8 +250,7 @@ let receivedName = 'file';
 let downloadUrl: string | null = null;
 let busy = false;
 let lastAttempt: { role: TransferRole; room: string } | null = null;
-let sampleTime = 0;
-let sampleBytes = 0;
+const speedMeter = new SpeedMeter();
 let speed = 0;
 let lastPaint = 0;
 /** Done-bytes of the file in flight, so the session total reflects it live. */
@@ -396,8 +396,7 @@ function setBar(ratio: number): void {
 }
 
 function resetProgress(): void {
-  sampleTime = 0;
-  sampleBytes = 0;
+  speedMeter.reset();
   speed = 0;
   lastPaint = 0;
   setBar(0);
@@ -558,14 +557,7 @@ function reset(): void {
 
 function trackProgress(done: number, total: number): boolean {
   const now = performance.now();
-  if (sampleTime === 0) {
-    sampleTime = now;
-    sampleBytes = done;
-  } else if (now - sampleTime >= 300) {
-    speed = ((done - sampleBytes) * 1000) / (now - sampleTime);
-    sampleTime = now;
-    sampleBytes = done;
-  }
+  speed = speedMeter.sample(done, now);
 
   // Chunks arrive many times per frame; repaint at most ~10 times a second.
   const complete = total > 0 && done >= total;
