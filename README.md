@@ -6,7 +6,7 @@
 
 Send a file straight from one browser to another. Pick a file, get four Persian words, hand them to the other side, and the transfer starts. Bytes travel over a WebRTC data channel: nothing is uploaded, no account is needed, and the server never holds the file.
 
-**Live:** https://qqsp.ir/ · **v1.0**
+**Live:** https://pol.qqsp.ir/ · **v1.0**
 
 <div align="center">
   <img src="docs/demo.gif" alt="Two browsers transferring a 12 MB file: the sender shows a four-word code and QR, the receiver joins, both show the same six security words, and the verified hash appears on both sides" width="100%" />
