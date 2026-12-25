@@ -2,6 +2,13 @@
 
 Dates are the real commit dates. Versions before 0.6 were tagged retroactively; the history is the source of truth.
 
+## 1.0.3 — 2026-12-25
+
+- A browser without `RTCPeerConnection` now says which environment was detected — e.g. an Android in-app WebView, Chrome on iOS, or ordinary Chrome — and the next step for that environment. The v1.0.2 message told a person already using Chrome to "open it in Chrome".
+- Old engines that only expose `webkitRTCPeerConnection` or `mozRTCPeerConnection` are now used through that constructor instead of being treated as missing WebRTC.
+- The alert itself is a `div` again so its diagnostic lines are valid HTML; it still carries `role="alert"`.
+- Tests: 152 (13 new) for constructor fallback and the environment-specific wording.
+
 ## 1.0.2 — 2026-12-25
 
 - A device no longer sits on «در حال آماده‌کردن مسیر اتصال…» forever when something in the setup step goes wrong. That step had no error path at all: a failed `/ice` request that never answered, a signaling socket stuck connecting, or a browser error while building the peer connection all left the status line frozen with no alert and no retry. Each one now ends in a message with a retry button; a browser without WebRTC gets its own message.

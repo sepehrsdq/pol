@@ -14,6 +14,7 @@ import { proverStart, proverFinish, verifierStart, verifierFinish } from '../lib
 import { fingerprintWords, fingerprintsFromSdp } from '../lib/fingerprint';
 import { hasTurnServer } from './ice';
 import type { IceError } from '../lib/routes';
+import { peerConnectionCtor } from '../lib/support';
 
 /** Mutable so a benchmark can measure several configurations in one build. */
 let tuning: TransferTuning = { ...DEFAULT_TUNING };
@@ -255,7 +256,9 @@ export class Transfer {
     this.events = events;
     this.role = role;
     this.hasTurn = hasTurnServer(iceServers);
-    this.pc = new RTCPeerConnection({ iceServers });
+    const PeerConnection = peerConnectionCtor();
+    if (!PeerConnection) throw new Error('RTCPeerConnection is unavailable');
+    this.pc = new PeerConnection({ iceServers });
 
     this.pc.addEventListener('icecandidate', (event) => {
       if (!event.candidate) return;

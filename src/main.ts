@@ -12,6 +12,7 @@ import { APP_VERSION } from './lib/version';
 import { cleanupStaleFiles, hasOpfs } from './lib/receive-store';
 import { encodeQr, type QrMatrix } from './lib/qr';
 import { describeIceErrors, explainConnectionFailure } from './lib/routes';
+import { missingWebRtcReport, peerConnectionCtor } from './lib/support';
 import { trace } from './lib/trace';
 import { formatCode, makeCode, parseCode } from './lib/words';
 import { loadIceServers } from './net/ice';
@@ -61,7 +62,7 @@ const copyLinkButton = el<HTMLButtonElement>('copy-link');
 const qrBox = el<HTMLDivElement>('qr');
 const joinForm = el<HTMLFormElement>('join-form');
 const codeInput = el<HTMLInputElement>('code-input');
-const alertBox = el<HTMLParagraphElement>('alert');
+const alertBox = el<HTMLDivElement>('alert');
 const statusLine = el<HTMLParagraphElement>('status');
 const fingerprintCard = el<HTMLDivElement>('fingerprint');
 const fingerprintWords = el<HTMLDivElement>('fingerprint-words');
@@ -325,16 +326,23 @@ function describeRoutes(detail: TransferDiagnostics): string {
   }`;
 }
 
-function showAlert(message: string, retry?: () => void, detail?: TransferDiagnostics): void {
+function showAlert(
+  message: string,
+  retry?: () => void,
+  detail?: TransferDiagnostics,
+  meta?: string,
+): void {
   alertBox.textContent = message;
   alertBox.hidden = false;
 
-  if (detail) {
-    const meta = document.createElement('p');
-    meta.className = 'alert-meta';
-    meta.textContent = describeRoutes(detail);
-    alertBox.append(meta);
-  }
+  const line = (text: string): void => {
+    const node = document.createElement('p');
+    node.className = 'alert-meta';
+    node.textContent = text;
+    alertBox.append(node);
+  };
+  if (detail) line(describeRoutes(detail));
+  if (meta) line(meta);
 
   if (!retry) return;
 
@@ -823,9 +831,9 @@ function beginSending(meta: { name: string; size: number }): void {
 }
 
 /** Why route preparation failed, in words the person on the device can act on. */
-function connectFailureText(error: unknown): string {
-  if (typeof RTCPeerConnection !== 'function') {
-    return 'این مرورگر WebRTC ندارد یا دسترسی‌اش بسته است؛ با کروم، فایرفاکس یا سافاری معمولی بازش کن و دوباره بزن.';
+function connectFailureText(error: unknown): { message: string; meta?: string } {
+  if (!peerConnectionCtor()) {
+    return missingWebRtcReport(navigator);
   }
   // Only what the browser itself said, shortened: this text ends up in
   // screenshots people send, so it must never carry a credential or a URL
@@ -833,7 +841,9 @@ function connectFailureText(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error ?? '');
   const brief = raw.split('?')[0]?.replace(/\s+/g, ' ').trim().slice(0, 120) ?? '';
   const detail = brief ? ` جزئیات خطا: ${brief}` : '';
-  return `آماده‌کردن مسیر اتصال در این مرورگر شکست خورد. یک بار دیگر بزن؛ اگر باز هم نشد، از همین متن عکس بگیر و بفرست.${detail}`;
+  return {
+    message: `آماده‌کردن مسیر اتصال در این مرورگر شکست خورد. یک بار دیگر بزن؛ اگر باز هم نشد، از همین متن عکس بگیر و بفرست.${detail}`,
+  };
 }
 
 async function connect(role: TransferRole, room: string): Promise<void> {
@@ -852,7 +862,7 @@ async function connect(role: TransferRole, room: string): Promise<void> {
     // shells) threw here, the rejection went unhandled, and the status
     // stayed frozen on "preparing the route" with nothing on screen to act on.
     // Throwing inside the try turns that into an alert with a retry.
-    if (typeof RTCPeerConnection !== 'function') {
+    if (!peerConnectionCtor()) {
       throw new Error('RTCPeerConnection is unavailable');
     }
     transfer = buildTransfer(role, ice.servers);
@@ -886,9 +896,15 @@ async function connect(role: TransferRole, room: string): Promise<void> {
     trace('connect failed', error);
     teardown();
     setStatus(null);
-    showAlert(connectFailureText(error), () => {
-      window.setTimeout(() => void connect(role, room), 600);
-    });
+    const failure = connectFailureText(error);
+    showAlert(
+      failure.message,
+      () => {
+        window.setTimeout(() => void connect(role, room), 600);
+      },
+      undefined,
+      failure.meta,
+    );
   }
 }
 

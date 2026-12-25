@@ -4,7 +4,7 @@ Five checks, each with a different job. None of them weakens an assertion to mak
 
 ## `npm test` — logic and server
 
-139 tests in vitest: word codes, size formatting, SHA-256, CRC-32, ZIP, QR encode/decode (with a real decoder), the OPFS store, ICE/Metered credentials, the ICE fetch deadline, signaling socket timeouts, room behaviour, transfer tuning, P-256, SPAKE2+ against the RFC 9383 vectors, the session fingerprint, and the connection-failure wording.
+152 tests in vitest: word codes, size formatting, SHA-256, CRC-32, ZIP, QR encode/decode (with a real decoder), the OPFS store, ICE/Metered credentials, the ICE fetch deadline, signaling socket timeouts, room behaviour, transfer tuning, P-256, SPAKE2+ against the RFC 9383 vectors, the session fingerprint, browser-support detection, and the connection-failure wording.
 
 ## `npm run e2e` — the real flow in Chrome
 
